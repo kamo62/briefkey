@@ -1,0 +1,200 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Briefkey projects</title>
+<style>
+  :root { font: 16px system-ui, sans-serif; color: #182f29; background: #eef3ef; }
+  body { margin: 0; }
+  main { max-width: 65rem; padding: 2rem 1rem; margin: auto; }
+  header, section { background: white; border: 1px solid #bdd1c4; border-radius: .5rem; padding: 1rem; }
+  header, .grid, #selection { display: flex; flex-wrap: wrap; gap: 1rem; align-items: start; }
+  header { justify-content: space-between; align-items: center; }
+  header h1 { margin: 0; }
+  .grid > section { flex: 1 1 19rem; min-width: 0; }
+  label { display: grid; gap: .35rem; margin: .45rem 0; }
+  [type=checkbox] { justify-self: start; }
+  input, select, button, textarea { padding: .45rem; font: inherit; }
+  button { color: white; background: #164a38; border: 0; border-radius: .25rem; cursor: pointer; }
+  button:disabled { opacity: .6; cursor: default; }
+  ul { padding-left: 1.35rem; }
+  li { margin: .5rem 0; overflow-wrap: anywhere; }
+  li button { margin-left: .45rem; }
+  #status { min-height: 1.5rem; }
+  #value { width: min(95%, 25rem); }
+  [hidden] { display: none !important; }
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <h1>Briefkey</h1>
+    <a href="/">Single-project demo</a>
+    <button type="button" id="sign-out" hidden>Sign out</button>
+  </header>
+  <p id="status" role="status"></p>
+
+  <section id="sign-in">
+    <h2>Sign in</h2>
+    <form id="login">
+      <label>Demo account token <input id="token" type="password" required autocomplete="off"></label>
+      <button>Sign in</button>
+    </form>
+    <form id="accept-invite">
+      <h3>Accept project invitation</h3>
+      <label>Invitation token <input id="invite-token" type="password" required autocomplete="off"></label>
+      <button>Accept invitation</button>
+    </form>
+  </section>
+
+  <div id="workspace" hidden>
+    <section id="accepted-account" hidden>
+      <h2>Your demo account token</h2>
+      <p>Keep this token to sign in again. It is displayed once.</p>
+      <label>Issued account token <input id="issued-account-token" readonly autocomplete="off"></label>
+      <button type="button" id="hide-account-token">Hide account token</button>
+    </section>
+    <section id="selection" aria-label="Project and environment">
+      <label>Project <select id="project"></select></label>
+      <label>Environment <select id="environment"></select></label>
+      <button type="button" id="refresh">Refresh workspace</button>
+    </section>
+    <div class="grid" id="management" hidden>
+      <section>
+        <h2>Project setup</h2>
+        <form id="create-project">
+          <label>Project name <input id="project-name" maxlength="100" required></label>
+          <label>Project slug <input id="project-slug" pattern="[a-z][a-z0-9\-]{0,47}" required></label>
+          <button>Create project</button>
+        </form>
+        <form id="create-environment" hidden>
+          <label>Environment slug <input id="environment-slug" pattern="[a-z][a-z0-9\-]{0,47}" required></label>
+          <button>Create environment</button>
+        </form>
+      </section>
+      <section id="membership" hidden>
+        <h2>Members</h2>
+        <ul id="members"></ul>
+        <form id="set-member">
+          <label for="member">Demo account</label>
+          <select id="member"><option value="developer">Developer</option><option value="agent">Agent</option></select>
+          <label><input type="checkbox" id="can-reveal"> Allow developer to reveal values</label>
+          <button>Save membership</button>
+        </form>
+        <h3>Invite a developer</h3>
+        <form id="new-invite">
+          <label>Developer name <input id="invite-name" maxlength="100" required></label>
+          <label><input type="checkbox" id="invite-reveal"> Allow invited developer to reveal values</label>
+          <button>Issue invitation</button>
+        </form>
+        <div id="issued-invite" hidden>
+          <label>Issued invitation token <input id="issued-invite-token" readonly autocomplete="off"></label>
+          <button type="button" id="hide-invite">Hide invitation token</button>
+        </div>
+        <ul id="invites"></ul>
+        <h3>Local developer accounts</h3>
+        <ul id="account-directory"></ul>
+        <button type="button" id="more-accounts" hidden>More accounts</button>
+      </section>
+    </div>
+
+    <div class="grid" id="environment-view" hidden>
+      <section>
+        <h2>Credentials</h2>
+        <ul id="credentials"></ul>
+        <div id="version-history" hidden>
+          <h3 id="version-heading">Version history</h3>
+          <p>Restoring writes a new version. Confirm the old value still works upstream.</p>
+          <ul id="versions"></ul>
+          <button type="button" id="older-versions" hidden>Older versions</button>
+        </div>
+        <details id="batch-panel" hidden>
+          <summary>Store several credential versions</summary>
+          <form id="credential-batch">
+            <label>Credential entries (JSON array)
+              <textarea id="credential-entries" rows="5" required autocomplete="off"
+                spellcheck="false" maxlength="430000"
+                placeholder='[{"alias":"payments","expected_version":0,"value":"fake-demo-key"}]'></textarea>
+            </label>
+            <button>Preview batch</button>
+            <button type="button" id="apply-batch" disabled>Store batch</button>
+            <button type="button" id="clear-batch">Clear batch</button>
+            <ul id="batch-preview"></ul>
+          </form>
+        </details>
+        <form id="promote-credential" hidden>
+          <h3 id="promotion-heading">Promote credential</h3>
+          <p>Copy this version into another environment. Confirm the upstream allows the same value there.</p>
+          <label for="promotion-environment">Destination environment</label>
+          <select id="promotion-environment" required></select>
+          <label>Destination alias <input id="promotion-alias" pattern="[a-z][a-z0-9\-]{0,47}" required></label>
+          <label>Destination expected version <input id="promotion-version" type="number" min="0" required value="0"></label>
+          <button>Promote version</button>
+          <button type="button" id="cancel-promotion">Cancel promotion</button>
+        </form>
+        <div id="reveal-value" hidden>
+          <label>Revealed credential <input id="value" readonly autocomplete="off"></label>
+          <button type="button" id="hide-value">Hide value</button>
+        </div>
+        <form id="store-credential" hidden>
+          <label>Credential alias <input id="alias" pattern="[a-z][a-z0-9\-]{0,47}" required></label>
+          <label>Description <input id="description" maxlength="240"></label>
+          <label>Expected version <input id="expected-version" type="number" min="0" required value="0"></label>
+          <label>New dummy credential <input id="secret" type="password" minlength="1" maxlength="4096" required autocomplete="off"></label>
+          <button>Store version</button>
+        </form>
+      </section>
+      <section id="session-panel">
+        <h2>Applications</h2>
+        <form id="register-application" hidden>
+          <label>Application name <input id="app-name" maxlength="100" required></label>
+          <label>Application slug <input id="app-slug" pattern="[a-z][a-z0-9\-]{0,47}" required></label>
+          <label>Sandbox integration
+            <select id="app-adapter"><option value="payments">Payments</option><option value="notifications">Notifications</option></select>
+          </label>
+          <label for="app-alias">Application credential</label>
+          <select id="app-alias" required></select>
+          <label><input type="checkbox" id="app-restricted"> Require explicit developer access</label>
+          <button id="register-app-submit">Register application</button>
+        </form>
+        <ul id="registered-apps"></ul>
+        <div id="app-access-panel" hidden>
+          <h3 id="app-access-heading">Application access</h3>
+          <ul id="app-access-members"></ul>
+          <button type="button" id="hide-app-access">Close application access</button>
+        </div>
+        <h3>Application sessions</h3>
+        <label>Application <select id="selected-app"></select></label>
+        <button type="button" id="issue-session">Issue application session</button>
+        <div id="issued-session" hidden>
+          <label>Application API URL <input id="payments-url" readonly></label>
+          <label>Application session token <input id="session-token" readonly autocomplete="off"></label>
+          <p id="session-expiry"></p>
+          <button type="button" id="hide-session">Hide session token</button>
+        </div>
+        <ul id="sessions"></ul>
+      </section>
+      <section id="request-panel" hidden>
+        <h2>Agent approvals</h2>
+        <ul id="requests"></ul>
+      </section>
+      <section id="activity-panel" hidden>
+        <h2>Activity</h2>
+        <form id="activity-filter">
+          <label>Actor ID <input id="event-actor" maxlength="64"></label>
+          <label>Action <input id="event-action" maxlength="64"></label>
+          <label>Request ID <input id="event-request" pattern="[0-9a-f]{32}"></label>
+          <button>Filter activity</button>
+          <button type="button" id="clear-activity-filter">Clear filters</button>
+        </form>
+        <button type="button" id="export-events">Download activity</button>
+        <ul id="events"></ul>
+        <button type="button" id="older" hidden>Older activity</button>
+      </section>
+    </div>
+  </div>
+</main>
+<script src="/workspace-script" defer></script>
+</body>
+</html>

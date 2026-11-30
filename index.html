@@ -1,0 +1,184 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Briefkey sandbox</title>
+<style>
+  body { font: 1rem system-ui, sans-serif; background: #f3f5f4; color: #182f29; }
+  main { max-width: 34rem; margin: 8vh auto; padding: 2rem; background: white; border: 1px solid #cedbd4; }
+  [hidden] { display: none !important; }
+  form, section { display: grid; gap: .65rem; margin-block: 1.5rem; }
+  input, select, button { font: inherit; padding: .6rem; }
+  button { background: #174a39; color: white; border: 0; cursor: pointer; }
+  button:disabled { background: #66746e; cursor: default; }
+  #result { min-height: 1.5rem; }
+</style>
+<main>
+  <h1>Briefkey</h1>
+  <a href="/workspace-ui">Open project workspace</a>
+  <form id="login">
+    <label for="account-token">Demo account token</label>
+    <input id="account-token" type="password" autocomplete="off" required>
+    <button>Sign in</button>
+  </form>
+  <p id="result" role="status"></p>
+  <div id="project" hidden>
+    <h2>Checkout · Development</h2>
+    <section id="owner" aria-label="Project access" hidden>
+      <p id="membership"></p>
+      <button id="add">Add developer</button>
+      <button id="remove">Remove developer</button>
+    </section>
+    <form id="issue" hidden>
+      <label for="scope">Action</label>
+      <select id="scope"></select>
+      <button>Issue a five-minute grant</button>
+      <label for="grant">Single-use grant</label>
+      <input id="grant" readonly>
+      <p id="grant-details" hidden></p>
+      <label id="revealed" hidden>Dummy value <input id="revealed-value" readonly></label>
+      <button id="redeem" type="button" disabled>Run granted action</button>
+    </form>
+    <section id="history" hidden>
+      <h3>Project activity</h3>
+      <button id="refresh">Refresh activity</button>
+      <ul id="activity"></ul>
+      <h3>Outstanding grants</h3>
+      <ul id="outstanding"></ul>
+    </section>
+    <button id="signout">Sign out</button>
+  </div>
+</main>
+<script>
+  const el = (id) => document.getElementById(id);
+  const labels = {
+    status: 'Check payments status', catalog: 'Check catalog status',
+    notifications: 'Check notifications status', reveal: 'Reveal dummy development key'
+  };
+  let accountToken = '';
+  let issuedScope;
+
+  async function request(path, method = 'GET', token = accountToken) {
+    const response = await fetch(path, {
+      method, cache: 'no-store', headers: { Authorization: 'Bearer ' + token }
+    });
+    if (response.status === 204) return;
+    const body = await response.json();
+    if (!response.ok) throw new Error(body.detail);
+    return body;
+  }
+
+  function handle(action) {
+    return async (event) => {
+      event.preventDefault();
+      try {
+        await action();
+      } catch (error) {
+        el('result').textContent = error.message;
+      }
+    };
+  }
+
+  async function showActivity() {
+    const rows = await request('/project/activity');
+    el('activity').replaceChildren(...rows.map((row) => {
+      const item = document.createElement('li');
+      const actor = row.subject === 'developer' ? row.actor : 'Grant issued to ' + row.actor;
+      item.textContent = [new Date(row.occurred_at * 1000).toISOString(), actor,
+        row.action, row.subject, row.version, row.grant_id].filter(Boolean).join(' · ');
+      return item;
+    }));
+  }
+
+  async function showGrants() {
+    const grants = await request('/project/grants');
+    el('outstanding').replaceChildren(...grants.map((grant) => {
+      const item = document.createElement('li');
+      item.textContent = grant.actor + ' · ' + labels[grant.scope] + ' · ' + grant.public_id + ' ';
+      const revoke = document.createElement('button');
+      revoke.textContent = 'Revoke grant';
+      revoke.onclick = handle(async () => {
+        await request('/project/grants/' + grant.public_id, 'DELETE');
+        if (el('grant-details').dataset.grantId === grant.public_id) {
+          el('grant').value = '';
+          el('grant-details').hidden = true;
+          el('redeem').disabled = true;
+        }
+        await refreshOwner();
+      });
+      item.append(revoke);
+      return item;
+    }));
+  }
+
+  async function refreshOwner() {
+    if (!el('history').hidden) await Promise.all([showActivity(), showGrants()]);
+  }
+
+  async function showProject() {
+    const project = await request('/project');
+    const owner = project.actor === 'owner';
+    el('project').hidden = !owner && project.actions.length === 0;
+    el('owner').hidden = !owner;
+    el('history').hidden = !owner;
+    el('issue').hidden = !project.actions.length;
+    el('membership').textContent = project.developer_has_access ?
+      'Developer has project access.' : 'Developer has no project access.';
+    el('add').disabled = project.developer_has_access;
+    el('remove').disabled = !project.developer_has_access;
+    el('scope').replaceChildren(...project.actions.map((scope) => new Option(labels[scope], scope)));
+    el('result').textContent = owner || project.actions.length ?
+      'Signed in as ' + project.actor : 'Project membership required';
+    if (owner) await refreshOwner();
+    el('login').hidden = !el('project').hidden;
+  }
+
+  el('login').addEventListener('submit', handle(async () => {
+    accountToken = el('account-token').value.trim();
+    el('account-token').value = '';
+    await showProject();
+  }));
+  el('signout').onclick = () => location.reload();
+  el('add').onclick = handle(async () => {
+    await request('/project/developer', 'PUT');
+    await showProject();
+  });
+  el('remove').onclick = handle(async () => {
+    await request('/project/developer', 'DELETE');
+    await showProject();
+  });
+  el('refresh').onclick = handle(refreshOwner);
+  el('issue').addEventListener('submit', handle(async () => {
+    el('grant').value = '';
+    el('redeem').disabled = true;
+    el('grant-details').hidden = true;
+    el('revealed').hidden = true;
+    el('revealed-value').value = '';
+    const body = await request('/grants?scope=' + el('scope').value, 'POST');
+    issuedScope = body.scope;
+    el('grant').value = body.token;
+    el('grant-details').textContent = labels[body.scope] + ' · Expires ' +
+      new Date(body.expires_at * 1000).toLocaleTimeString() + ' · uv run python demo_client.py ' + body.scope;
+    el('grant-details').dataset.grantId = body.grant_id;
+    el('grant-details').hidden = false;
+    el('redeem').disabled = false;
+    el('result').textContent = 'Grant issued. It expires in five minutes.';
+    await refreshOwner();
+  }));
+  el('redeem').onclick = handle(async () => {
+    const token = el('grant').value;
+    const scope = issuedScope;
+    el('grant').value = '';
+    el('grant-details').hidden = true;
+    el('redeem').disabled = true;
+    const body = await request('/sandbox/' + scope, 'POST', token);
+    if (scope === 'reveal') {
+      el('revealed-value').value = body.value;
+      el('revealed').hidden = false;
+    }
+    el('result').textContent = scope === 'reveal' ?
+      'Dummy value revealed.' : 'Sandbox status: ' + body.status;
+    await refreshOwner();
+  });
+</script>
+</html>
